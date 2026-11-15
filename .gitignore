@@ -40,3 +40,6 @@ bash.exe.stackdump
 # Project planning and internal audit files
 CLAUDE.md
 IMPLEMENTATION_AUDIT_2026-08-13.md
+
+# Benchmark run log (local only)
+results/benchmark_format_c.log
