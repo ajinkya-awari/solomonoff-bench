@@ -99,6 +99,7 @@ def score_position(
     """Return (neg_log2_prob, invalid_mass) for one prediction position."""
     prompt = format_c(prefix)
     enc = tok(prompt, return_tensors='pt', truncation=True, max_length=MAX_TOK_LEN)
+    enc = {k: v.to(next(model.parameters()).device) for k, v in enc.items()}
     with torch.no_grad():
         logits = model(**enc).logits[0, -1, :]
     probs = torch.softmax(logits, dim=-1)
@@ -340,8 +341,7 @@ def run_benchmark(
 # Entry point
 # ---------------------------------------------------------------------------
 
-def main() -> None:
-    sys.stdout.reconfigure(encoding='utf-8')
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description='Format-C benchmark scorer')
     parser.add_argument('--model', required=True,
                         choices=list(MODEL_IDS), help='Model key')
@@ -354,25 +354,33 @@ def main() -> None:
                         help='Score full sequence in one teacher-forced forward pass')
     parser.add_argument('--out-suffix', default='',
                         help='Suffix for output CSV names (e.g. "local" -> sg_format_c_local_*)')
+    parser.add_argument('--device', default='cpu', choices=['cpu', 'mps'],
+                        help='Device to run inference on (default: cpu)')
+    return parser
+
+
+def main() -> None:
+    sys.stdout.reconfigure(encoding='utf-8')
+    parser = build_parser()
     args = parser.parse_args()
 
     model_id = MODEL_IDS[args.model]
+    device = args.device
     out_name = ('sg_format_c_' + args.out_suffix.strip('_')) if args.out_suffix else 'sg_format_c'
     log(f'=== Format-C Benchmark  model={args.model}  id={model_id} ===')
     log(f'positions={args.positions}  sanity_only={args.sanity_only}  '
-        f'single_pass={args.single_pass}  out={out_name}')
+        f'single_pass={args.single_pass}  out={out_name}  device={device}')
 
-    # Load model
+    # Load model — always float32 (float16 failed equivalence check on 2026-11-18)
     log('Loading tokeniser and model...')
     t0 = time.time()
     tok = AutoTokenizer.from_pretrained(model_id, trust_remote_code=True)
-    _dtype = torch.float16 if torch.cuda.is_available() else torch.float32
     model = AutoModelForCausalLM.from_pretrained(
         model_id,
         trust_remote_code=True,
-        dtype=_dtype,
-    ).train(mode=False)
-    log(f'Loaded in {time.time()-t0:.0f}s  dtype={_dtype}  device={"cuda" if torch.cuda.is_available() else "cpu"}')
+        torch_dtype=torch.float32,
+    ).to(device).train(mode=False)
+    log(f'Loaded in {time.time()-t0:.0f}s  dtype=float32  device={device}')
 
     bids = binary_token_ids(tok)
     log(f'Binary token IDs: 0={bids[0]}  1={bids[1]}')

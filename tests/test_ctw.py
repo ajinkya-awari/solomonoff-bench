@@ -243,3 +243,27 @@ def test_sg_min_le_sg_primary():
     assert result["sg_min"] <= result["sg_primary"] + 1e-9, (
         f"sg_min={result['sg_min']:.4f} > sg_primary={result['sg_primary']:.4f}"
     )
+
+
+# ---------------------------------------------------------------------------
+# Test: ctw_per_position warms up on symbols 0-99
+# ---------------------------------------------------------------------------
+
+def test_ctw_per_position_warms_up() -> None:
+    """h at position 100 must be near 0 for all-zeros sequence after warm-up.
+
+    Without warm-up the tree is empty and predicts 0.5 at position 100,
+    giving h = 1.0.  With warm-up, after 100 zeros the tree strongly favours
+    0, so h at position 100 must be below 0.05 bps.
+    """
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
+    from validate_qwen_result import ctw_per_position
+
+    seq = [0] * 200
+    result = ctw_per_position(seq, context_len=100)
+    h_at_100 = result[100]
+    assert h_at_100 < 0.05, (
+        f"h at position 100 = {h_at_100:.4f} bps; expected < 0.05 (warm-up not working)"
+    )
